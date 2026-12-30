@@ -1,0 +1,12 @@
+# 真实号码、原图和结果只留在本地
+phone_test.tar
+phone_test/
+results/*
+!results/README.txt
+*.jsonl
+*.part
+*.log
+# 构建与 Python 缓存
+/build/
+__pycache__/
+*.py[cod]
