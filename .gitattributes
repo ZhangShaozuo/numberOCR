@@ -1,0 +1,6 @@
+# Keep the Windows batch files byte-for-byte. The phone shell requires Unix LF.
+*.bat -text
+*.sh text eol=lf
+*.tar binary
+*.ms binary
+/bin/ppocr_phone binary

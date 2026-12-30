@@ -1,0 +1,1 @@
+放编译好的 ppocr_phone。开发在本包里运行一次 fill_package.bat <命令行工程目录> 会自动放好

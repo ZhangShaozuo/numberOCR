@@ -1,0 +1,1 @@
+放 det.ms、rec.ms（4,121,960 字节）、line_cls.ms、keys.txt。开发运行一次 fill_package.bat <命令行工程目录> 会自动放好
