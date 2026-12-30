@@ -29,6 +29,12 @@
 #define STBI_ONLY_PNG
 #define STBI_ONLY_BMP
 #include "stb_image.h"
+#ifdef OCR_HAP
+#include "batch_hooks.h"
+#define REPORT OcrReport
+#else
+#define REPORT printf
+#endif
 #ifdef USE_TURBOJPEG
 extern "C" {
 #include <turbojpeg.h>   // third_party/turbo_install/include，build.bat 自动编译
@@ -87,6 +93,9 @@ using Clock = std::chrono::steady_clock;
 // 每次运行的分段耗时（毫秒）：pre = 缩放/填输入，run = 模型推理，post = 取输出/后处理
 struct Timing { double det_pre = 0, det_run = 0, det_post = 0, rec_pre = 0, rec_run = 0, rec_post = 0, rank = 0; };
 static Timing g_t;
+#ifdef OCR_HAP
+static bool g_predictFailed = false;
+#endif
 // 绑核 split 模式：CPU 上的计算在大核上做；调 NPU 时放开到所有核，等 NPU 的线程不和主线程抢大核
 static bool g_split = false;
 static bool g_auto = false;   // auto：同 split，但候选行多（表单）时识别循环里不再来回切核
@@ -316,9 +325,9 @@ struct MsModel {
         } else if (npu) {
             OH_AI_DeviceInfoSetPerformanceMode(npu, (OH_AI_PerformanceMode)NPU_PERF_MODE);
             OH_AI_ContextAddDeviceInfo(ctx, npu);
-            printf("  NNRt(NPU) device added\n");
+            REPORT("  NNRt(NPU) device added\n");
         } else {
-            printf("  NNRt(NPU) not available, CPU only\n");
+            REPORT("  NNRt(NPU) not available, CPU only\n");
         }
 #endif
         OH_AI_DeviceInfoHandle cpu = OH_AI_DeviceInfoCreate(OH_AI_DEVICETYPE_CPU);
@@ -330,7 +339,7 @@ struct MsModel {
         if (!model) return false;
         int ret = OH_AI_ModelBuildFromFile(model, path, OH_AI_MODELTYPE_MINDIR, ctx);
         if (ret != OH_AI_STATUS_SUCCESS) {
-            printf("OH_AI_ModelBuildFromFile(%s) failed, ret=%d\n", path, ret);
+            REPORT("OH_AI_ModelBuildFromFile(%s) failed, ret=%d\n", path, ret);
             return false;
         }
         OH_AI_TensorHandleArray ins = OH_AI_ModelGetInputs(model);
@@ -351,7 +360,10 @@ struct MsModel {
         int ret = OH_AI_ModelPredict(model, ins, &outs, nullptr, nullptr);
         if (g_split) sched_setaffinity(0, sizeof(g_cpu_big), &g_cpu_big);
         if (ret != OH_AI_STATUS_SUCCESS) {
-            printf("OH_AI_ModelPredict failed, ret=%d\n", ret);
+#ifdef OCR_HAP
+            g_predictFailed = true;
+#endif
+            REPORT("OH_AI_ModelPredict failed, ret=%d\n", ret);
             outs.handle_num = 0;
         }
         return outs;
@@ -1140,7 +1152,7 @@ static OcrResult RunOcr(MsModel& det, MsModel& rec, const Image& img, const std:
 // 绑核：big / mid / little / bigmid（按各核最高频率自动分组），none = 不绑（系统自己调度），
 // split = CPU 计算绑大核、调 NPU 时放开到所有核；auto = split，但候选行 > 15 的图识别期间整段放开
 static void PinCpus(const char* which) {
-    if (!which || !strcmp(which, "none")) { printf("cpu: not pinned\n"); return; }
+    if (!which || !strcmp(which, "none")) { REPORT("cpu: not pinned\n"); return; }
     std::vector<std::pair<int, long>> cores;   // (编号, 最高频率 kHz)
     for (int c = 0; c < 64; ++c) {
         char path[96];
@@ -1151,7 +1163,7 @@ static void PinCpus(const char* which) {
         if (fscanf(f, "%ld", &khz) == 1) cores.push_back({c, khz});
         fclose(f);
     }
-    if (cores.empty()) { printf("cpu: cannot read core frequencies, not pinned\n"); return; }
+    if (cores.empty()) { REPORT("cpu: cannot read core frequencies, not pinned\n"); return; }
     long lo = cores[0].second, hi = cores[0].second;
     for (auto& c : cores) { lo = std::min(lo, c.second); hi = std::max(hi, c.second); }
     cpu_set_t set;
@@ -1170,10 +1182,10 @@ static void PinCpus(const char* which) {
                           (!strcmp(which, "little") && little) || (!strcmp(which, "bigmid") && !little);
         if (take) { CPU_SET(c.first, &set); picked += std::to_string(c.first) + " "; }
     }
-    if (picked.empty()) { printf("cpu: no core matches '%s', not pinned\n", which); return; }
+    if (picked.empty()) { REPORT("cpu: no core matches '%s', not pinned\n", which); return; }
     const int rc = sched_setaffinity(0, sizeof(set), &set);
     if (split && rc == 0) { g_cpu_big = set; g_split = true; }
-    printf("cpu: pin %s -> cores [ %s] %s%s\n", which, picked.c_str(), rc == 0 ? "ok" : strerror(errno),
+    REPORT("cpu: pin %s -> cores [ %s] %s%s\n", which, picked.c_str(), rc == 0 ? "ok" : strerror(errno),
            splitmid ? "  (big+mid cores while waiting for NPU)"
            : g_auto ? "  (all cores while waiting for NPU; forms: all cores during recognition)"
                   : split ? "  (all cores while waiting for NPU)" : "");
@@ -1216,6 +1228,9 @@ static int RunBatch(MsModel& det, MsModel& rec, const std::vector<std::string>& 
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
         if (!line.empty()) names.push_back(line);
     }
+#ifdef OCR_HAP
+    if (names.empty()) { REPORT("empty list\n"); return 1; }
+#endif
     FILE* fo = fopen(out_path.c_str(), "w");
     if (!fo) { printf("cannot write %s\n", out_path.c_str()); return 1; }
     printf("batch: %zu images -> %s  mode=%s\n", names.size(), out_path.c_str(),
@@ -1225,11 +1240,19 @@ static int RunBatch(MsModel& det, MsModel& rec, const std::vector<std::string>& 
     if (!names.empty()) {
         Image w;
         if (LoadImage((base + names[0]).c_str(), w))
-            for (int i = 0; i < 3; ++i) RunOcr(det, rec, w, dict, stop_first);
+            for (int i = 0; i < 3; ++i) {
+#ifdef OCR_HAP
+                if (OcrCancelled()) { fclose(fo); return 2; }
+#endif
+                RunOcr(det, rec, w, dict, stop_first);
+            }
     }
     double sum_total = 0, sum_det = 0, sum_rec = 0, sum_load = 0, sum_find = 0, sum_lines = 0;
     int ok = 0, fail = 0;
     for (size_t k = 0; k < names.size(); ++k) {
+#ifdef OCR_HAP
+        if (OcrCancelled()) { fclose(fo); return 2; }
+#endif
         Image img;
         auto t_load = Clock::now();
         const bool loaded = LoadImage((base + names[k]).c_str(), img);
@@ -1240,6 +1263,9 @@ static int RunBatch(MsModel& det, MsModel& rec, const std::vector<std::string>& 
             continue;
         }
         OcrResult r = RunOcr(det, rec, img, dict, stop_first);
+#ifdef OCR_HAP
+        if (g_predictFailed) { fclose(fo); return 1; }
+#endif
         auto t_find = Clock::now();
         std::vector<PhoneRules::Match> phones = FinalPhones(r);
         const double find_ms = MsSince(t_find);   // 从文字里找号码（完整规则）
@@ -1265,14 +1291,18 @@ static int RunBatch(MsModel& det, MsModel& rec, const std::vector<std::string>& 
         fprintf(fo, "]}\n");
         fflush(fo);
         if ((k + 1) % 20 == 0 || k + 1 == names.size())
-            printf("[%zu/%zu] avg total=%.1fms det=%.1fms rec=%.1fms lines=%.1f load=%.1fms find=%.3fms\n", k + 1,
+            REPORT("[%zu/%zu] avg total=%.1fms det=%.1fms rec=%.1fms lines=%.1f load=%.1fms find=%.3fms\n", k + 1,
                    names.size(), sum_total / ok, sum_det / ok, sum_rec / ok, sum_lines / ok, sum_load / ok,
                    sum_find / ok);
     }
-    fclose(fo);
-    printf("done: %d ok, %d failed, avg total=%.1fms load=%.1fms find=%.3fms\n", ok, fail, ok ? sum_total / ok : 0.0,
+    const bool writeError = ferror(fo) != 0;
+    if (fclose(fo) != 0 || writeError) return 1;
+    REPORT("done: %d ok, %d failed, avg total=%.1fms load=%.1fms find=%.3fms\n", ok, fail, ok ? sum_total / ok : 0.0,
            ok ? sum_load / ok : 0.0, ok ? sum_find / ok : 0.0);
-    if (g_chunk_lines) printf("long-line chunking: %ld lines split into %ld pieces\n", g_chunk_lines, g_chunk_pieces);
+#ifdef OCR_HAP
+    if (!ok) return 1;
+#endif
+    if (g_chunk_lines) REPORT("long-line chunking: %ld lines split into %ld pieces\n", g_chunk_lines, g_chunk_pieces);
     return 0;
 }
 
@@ -1282,18 +1312,28 @@ static bool LoadCls(MsModel& cls, const char* path_arg, int threads) {
     std::string path = path_arg;
     if (EndsWith(path, "@cpu")) {
         path.resize(path.size() - 4);
-        printf("  line classifier: CPU only, fp32\n");
+        REPORT("  line classifier: CPU only, fp32\n");
         return cls.Load(path.c_str(), threads, false, false);
     }
     if (cls.Load(path.c_str(), threads, true)) return true;
-    printf("  line classifier: NPU failed, try CPU\n");
+    REPORT("  line classifier: NPU failed, try CPU\n");
     if (cls.model) OH_AI_ModelDestroy(&cls.model);
     cls.model = nullptr;
     cls.ctx = nullptr;
     return cls.Load(path.c_str(), threads, false, false);
 }
 
+#ifdef OCR_HAP
+int OcrMain(int argc, char** argv) {
+    // CLI starts a fresh process. The HAP re-enters on a single native worker.
+    g_predictFailed = false;
+    g_cls = g_ndet = nullptr;
+    g_t = {};
+    g_split = g_auto = false;
+    g_chunk_lines = g_chunk_pieces = 0;
+#else
 int main(int argc, char** argv) {
+#endif
     if (argc < 5) {
         printf("usage: %s <det.ms> <rec.ms> <dict.txt> <image> [loops=1] [threads=2]\n", argv[0]);
         printf("       %s <det.ms> <rec.ms> <dict.txt> <list.txt> <out.jsonl> [threads=2] [all|first] [split|splitmid|auto|none|big|mid|little|bigmid] [line_cls.ms|-] [threshold=0.05] [num_det.ms|-] [ndet_threshold=0.3] [chunk_gate=10, 0=off]   (batch, default splitmid)\n", argv[0]);
@@ -1312,6 +1352,9 @@ int main(int argc, char** argv) {
         const bool stop_first = argc > 7 && strcmp(argv[7], "first") == 0;
         MsModel cls, ndet;
         if (argc > 9 && strcmp(argv[9], "-") != 0 && LoadCls(cls, argv[9], threads)) g_cls = &cls;
+#ifdef OCR_HAP
+        if (!g_cls) { REPORT("line classifier unavailable\n"); return 1; }
+#endif
         if (argc > 10) g_cls_t = (float)atof(argv[10]);
         if (g_cls) printf("line classifier: %s  threshold=%.3f\n", argv[9], g_cls_t);
         if (argc > 11 && strcmp(argv[11], "-") != 0 && LoadCls(ndet, argv[11], threads)) g_ndet = &ndet;

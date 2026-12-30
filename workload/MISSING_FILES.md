@@ -1,6 +1,6 @@
 # numberOCR 待补文件
 
-核对基准为 [源工程 ppocr_phone_test](https://github.com/nanciii1229-dev/digital-detect-by-device/tree/ee17d8d2535fd4c5f16e39fc0f0736e467bf812c/ppocr_phone_test)、[源仓库说明](https://github.com/nanciii1229-dev/digital-detect-by-device/blob/ee17d8d2535fd4c5f16e39fc0f0736e467bf812c/README.md) 及 [打包脚本](fill_package.bat)。表中路径均相对于 numberOCR 根目录。接收文件后，逐项核对路径和内容，再更新状态。
+核对基准为 [源工程 ppocr_phone_test](https://github.com/nanciii1229-dev/digital-detect-by-device/tree/ee17d8d2535fd4c5f16e39fc0f0736e467bf812c/ppocr_phone_test)、[源仓库说明](https://github.com/nanciii1229-dev/digital-detect-by-device/blob/ee17d8d2535fd4c5f16e39fc0f0736e467bf812c/README.md) 及 [打包脚本](fill_package.bat)。表中路径均相对于 `workload/`。接收文件后，逐项核对路径和内容，再更新状态。
 
 ## 1. 源码、构建脚本与操作说明（原清单 6 项，已补 4 项）
 
@@ -19,15 +19,17 @@
 
 | 状态 | 依赖 | 说明 |
 |---|---|---|
-| 待补，编译必需 | `third_party/stb_image.h` | `src/main.cpp` 第 31 行无条件引用，CMake 已把 `third_party/` 加入头文件搜索路径。即使开启 TurboJPEG，也需要此头文件。 |
+| 已补，编译必需 | `third_party/stb_image.h` | `src/main.cpp` 第 31 行无条件引用，CMake 已把 `third_party/` 加入头文件搜索路径。即使开启 TurboJPEG，也需要此头文件。 |
 | 构建环境 | 鸿蒙 Native SDK、MindSpore Lite NDK、CMake 3.16+、C++17 | 使用鸿蒙工具链提供的 `mindspore/*.h` 和 `mindspore_lite_ndk`。 |
 | 可选 | `third_party/libjpeg-turbo/` 或已编译的 TurboJPEG | 仅当设置 `-DUSE_TURBOJPEG=ON` 时，需要 `third_party/turbo_install/include/turbojpeg.h` 和 `third_party/turbo_install/lib/libturbojpeg.a`。默认走 stb_image。 |
 
-`fill_package.bat` 会复制 `src/`、CMake 配置和已有的编译脚本，但不会复制 `third_party/`。使用已有可执行程序做测试时，无需上述编译依赖。
+`fill_package.bat` 检测到 `src/batch_hooks.h` 时会保留本工程的共享源码与 CMake 配置，仅复制运行依赖及可用的构建脚本。使用已有可执行程序做测试时，无需上述编译依赖。
 
 **功耗对比**　CMake 默认关闭 `USE_NNRT`。若要测试 NPU，需在配置时传入 `-DUSE_NNRT=ON` 并使用匹配的模型。检查设备运行日志，记录实际执行设备及回退情况。仅开启编译选项不能证明模型已在 NPU 上运行。
 
-## 2. 主入口运行依赖（6 个）
+## 2. 命令行运行依赖（6 个）
+
+[测试 HAP](../test_hap/README.md) 只需下表的 3 个模型、字表和手机号测试集。HAP 随工程编译原生库，无需 `bin/ppocr_phone`、`scripts/build.bat` 或 `orders.txt`。
 
 下列文件在源仓库中均缺失。程序、模型和字表可从命令行工程复制。表中精确字节数来自打包脚本，只用于初步检查。
 
@@ -40,7 +42,7 @@
 | 待补 | `models/keys.txt` | `models/ppocr_keys.txt` | 复制时改名，502 字节 |
 | 本地补齐 | `data/phone_test.tar` | `phone_test.tar` | 上游标注为 469 张、含真实号码，仅内部使用 |
 
-真实号码测试包、解压后的 `phone_test/`、结果及日志已加入 [.gitignore](.gitignore)。请在授权的测试电脑上放置数据，不要提交到公开仓库。包内应有 `phone_test/list.txt` 和 `phone_test/imgs/`。
+真实号码测试包、解压后的 `phone_test/`、结果及日志已加入 [.gitignore](../.gitignore)。请在授权的测试电脑上放置数据，不要提交到公开仓库。包内应有 `phone_test/list.txt` 和 `phone_test/imgs/`。
 
 ## 3. 已有文件
 

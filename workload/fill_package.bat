@@ -25,9 +25,12 @@ copy /y "%P%\models\ppocr_keys.txt" models\keys.txt >nul
 if /i "%~2"=="with_phone" (
   if exist "%P%\phone_test.tar" (copy /y "%P%\phone_test.tar" data\ >nul) else (echo phone_test.tar not found, skipped)
 )
+rem Preserve the shared CLI/HAP sources and the batch hooks.
+if exist src\batch_hooks.h goto build_script
 rem source code, only needed for rebuilding
 if exist "%P%\src" robocopy "%P%\src" src /E /XF *.bak *.orig /NFL /NDL /NJH /NJS /NP >nul
 if exist "%P%\CMakeLists.txt" copy /y "%P%\CMakeLists.txt" . >nul
+:build_script
 if exist "%P%\scripts\build.bat" (
   if not exist scripts mkdir scripts
   copy /y "%P%\scripts\build.bat" scripts\ >nul

@@ -3,4 +3,4 @@
 *.sh text eol=lf
 *.tar binary
 *.ms binary
-/bin/ppocr_phone binary
+/workload/bin/ppocr_phone binary

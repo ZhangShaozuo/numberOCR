@@ -1,12 +1,32 @@
 # 真实号码、原图和结果只留在本地
 phone_test.tar
 phone_test/
-results/*
-!results/README.txt
+**/results/*
+!workload/results/README.txt
 *.jsonl
 *.part
 *.log
 # 构建与 Python 缓存
-/build/
+build/
 __pycache__/
 *.py[cod]
+.hvigor/
+.idea/
+oh_modules/
+.cxx/
+.externalNativeBuild/
+local.properties
+*.hap
+*.app
+*.p7b
+*.p12
+*.cer
+*.pfx
+*.jks
+*.keystore
+**/signingConfigs/
+workload/models/*.ms
+workload/models/keys.txt
+workload/bin/ppocr_phone
+workload/third_party/turbo_install/
+/test_hap_ui/
