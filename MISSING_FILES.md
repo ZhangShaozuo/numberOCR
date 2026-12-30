@@ -2,20 +2,30 @@
 
 核对基准为 [源工程 ppocr_phone_test](https://github.com/nanciii1229-dev/digital-detect-by-device/tree/ee17d8d2535fd4c5f16e39fc0f0736e467bf812c/ppocr_phone_test)、[源仓库说明](https://github.com/nanciii1229-dev/digital-detect-by-device/blob/ee17d8d2535fd4c5f16e39fc0f0736e467bf812c/README.md) 及 [打包脚本](fill_package.bat)。表中路径均相对于 numberOCR 根目录。接收文件后，逐项核对路径和内容，再更新状态。
 
-## 1. 待提供的源码、构建脚本与说明（6 个）
+## 1. 源码、构建脚本与操作说明（原清单 6 项，已补 4 项）
 
 前五项来自命令行工程 `ppocr_ohos`，源仓库的缺件表没有列出这些文件。已有可执行程序时，运行测试不依赖这五项。
 
 | 状态 | 目标路径 | 来源和用途 |
 |---|---|---|
-| 待补 | `CMakeLists.txt` | 同名文件，CMake 构建配置 |
-| 待补 | `src/main.cpp` | 同路径，命令行程序入口 |
-| 待补 | `src/phone_rules.h` | 同路径，号码识别规则 |
-| 待补 | `src/digit_rank.h` | 同路径，数字行排序 |
+| 已补 | [CMakeLists.txt](CMakeLists.txt) | 同名文件，CMake 构建配置 |
+| 已补 | [src/main.cpp](src/main.cpp) | 同路径，命令行程序入口 |
+| 已补 | [src/phone_rules.h](src/phone_rules.h) | 同路径，号码识别规则 |
+| 已补 | [src/digit_rank.h](src/digit_rank.h) | 同路径，数字行排序 |
 | 待补 | `scripts/build.bat` | 同路径，鸿蒙编译脚本 |
 | 待补 | `orders.txt` | 测试操作说明，需单独提供，打包脚本不会复制 |
 
-打包脚本会递归复制整个 `src/`，排除 `*.bak` 和 `*.orig`。收到源码后还需核对实际引用的头文件。上游说明另提到可选的 `third_party/libjpeg-turbo/`，缺少时会使用通用解码，可能影响读图耗时。
+### 重新编译前还需核对的依赖
+
+| 状态 | 依赖 | 说明 |
+|---|---|---|
+| 待补，编译必需 | `third_party/stb_image.h` | `src/main.cpp` 第 31 行无条件引用，CMake 已把 `third_party/` 加入头文件搜索路径。即使开启 TurboJPEG，也需要此头文件。 |
+| 构建环境 | 鸿蒙 Native SDK、MindSpore Lite NDK、CMake 3.16+、C++17 | 使用鸿蒙工具链提供的 `mindspore/*.h` 和 `mindspore_lite_ndk`。 |
+| 可选 | `third_party/libjpeg-turbo/` 或已编译的 TurboJPEG | 仅当设置 `-DUSE_TURBOJPEG=ON` 时，需要 `third_party/turbo_install/include/turbojpeg.h` 和 `third_party/turbo_install/lib/libturbojpeg.a`。默认走 stb_image。 |
+
+`fill_package.bat` 会复制 `src/`、CMake 配置和已有的编译脚本，但不会复制 `third_party/`。使用已有可执行程序做测试时，无需上述编译依赖。
+
+**功耗对比**　CMake 默认关闭 `USE_NNRT`。若要测试 NPU，需在配置时传入 `-DUSE_NNRT=ON` 并使用匹配的模型。检查设备运行日志，记录实际执行设备及回退情况。仅开启编译选项不能证明模型已在 NPU 上运行。
 
 ## 2. 主入口运行依赖（6 个）
 

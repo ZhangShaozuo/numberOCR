@@ -2,7 +2,7 @@
 
 主入口是 [run_test.bat](run_test.bat)，循环运行 `phone_test 1 1`，同时开启身份证号和银行卡号识别。工程来自 [digital-detect-by-device 的 ppocr_phone_test 目录](https://github.com/nanciii1229-dev/digital-detect-by-device/tree/ee17d8d2535fd4c5f16e39fc0f0736e467bf812c/ppocr_phone_test)。
 
-**首次使用先看 [待补文件清单](MISSING_FILES.md)。** 当前仓库只有测试框架和一套模拟号码数据，主入口需要另行准备手机程序、模型、字表和手机号测试集。
+**首次使用先看 [待补文件清单](MISSING_FILES.md)。** 仓库已包含 [C++ 源码](src/)、[CMake 配置](CMakeLists.txt)、测试脚本和模拟号码数据。运行主入口还需准备手机程序、模型、字表和手机号测试集。重新编译前请先补齐 `third_party/stb_image.h`，并核对编译脚本与 NNRt 设置。
 
 ## 连接手机并运行
 
