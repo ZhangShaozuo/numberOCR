@@ -4,3 +4,4 @@
 *.tar binary
 *.ms binary
 /workload/bin/ppocr_phone binary
+*.ps1 -text

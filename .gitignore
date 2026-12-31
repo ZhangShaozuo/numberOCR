@@ -30,3 +30,7 @@ workload/models/keys.txt
 workload/bin/ppocr_phone
 workload/third_party/turbo_install/
 /test_hap_ui/
+
+# XPower phone diagnostics stay on the test PC
+PowerTest_*/
+dubai.db*

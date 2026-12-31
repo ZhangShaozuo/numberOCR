@@ -120,7 +120,9 @@ class Fixture(unittest.TestCase):
             self.assertEqual(n,2)
             self.assertEqual(worker.wait(timeout=3),0)
             self.assertEqual(len(output.read_text().splitlines()),20)
-            self.assertIn('[20] test progress',log.getvalue())
+            self.assertIn('Round 2 done',log.getvalue())
+            self.assertIn('[20] test progress',(self.dir/'result/ocr.log').read_text())
+            self.assertNotIn('ENTER stops',log.getvalue())
             self.assertFalse(list(root.glob('*.jsonl')))
             self.assertNotEqual(subprocess.run([self.binary,root]).returncode,0)
         finally:

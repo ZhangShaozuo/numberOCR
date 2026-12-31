@@ -15,6 +15,8 @@ import uuid
 
 PROJECT = Path(__file__).resolve().parents[1]
 WORK = PROJECT.parent / 'workload'
+sys.path.insert(0, str(WORK))
+from xpower import Capture, Reporter
 MODELS = ('det.ms', 'rec.ms', 'keys.txt', 'line_cls.ms')
 SERVICE = 'OcrServiceExtensionAbility'
 UI = 'EntryAbility'
@@ -106,7 +108,7 @@ class Device:
         if mode:
             params += ['--ps','mode',mode]
         reply = self.call('shell','aa','start','-b',self.bundle,'-a',ability,*params)
-        if reply:
+        if reply and 'success' not in reply.lower():
             print(reply)
 
     def deploy(self, stage):
@@ -124,7 +126,7 @@ class Device:
         files = sorted((stage/'imgs').iterdir())
         for i, path in enumerate(files, 1):
             self.send(path, '/phone_test/imgs')
-            if i % 20 == 0 or i == len(files):
+            if i == len(files):
                 print(f'Prepared {i}/{len(files)} images')
         (stage/'armed').write_text('1')
         self.send(stage/'armed')
@@ -134,7 +136,7 @@ class Device:
         self.send(stage/'STOP')
 
 
-def collect(dev, number, expected, output):
+def collect(dev, number, expected, output, log, seconds):
     name = f'round_{number}.jsonl'
     part = output.with_suffix('.part')
     dev.receive(name, part)
@@ -144,43 +146,44 @@ def collect(dev, number, expected, output):
         raise RuntimeError(f'Round {number}: got {rows} of {expected} records')
     part.replace(output)
     dev.sandbox('rm',dev.root+'/'+name)
-    print(f'=== Round {number} | {rows} images ===')
-    sp.run([sys.executable,str(WORK/'analyze_phone_out.py'),str(output)],
-           stdin=sp.DEVNULL, check=True, timeout=90)
+    log.summary(number, output, seconds)
 
 
-def monitor(dev, stage, output, count, enter, poll):
+def monitor(dev, stage, output, count, enter, poll, log=None, stop_request=None):
+    log = log or Reporter(output)
     offset = completed = 0
-    last = printed = time.monotonic()
+    last = time.monotonic()
     stopping = None
     started = False
     while True:
         now = time.monotonic()
         if enter.is_set() and stopping is None:
-            print('Stop requested. Finishing current image...')
-            dev.stop(stage)
+            if stop_request is None:
+                dev.stop(stage)
+            else:
+                stop_request()
             stopping = now
         if stopping is not None and now-stopping > 90:
             raise TimeoutError('No stop confirmation from HAP')
         if now-last > (180 if started else 40):
             raise TimeoutError('No progress. Check system signing, debug sandbox, HAP and HiLog.')
-        log = stage / 'events.log'
+        events_path = stage / 'events.log'
         try:
-            dev.receive('events.log',log)
+            dev.receive('events.log',events_path)
         except RuntimeError:
             if started:
                 raise
             time.sleep(0.5)
             continue
-        with log.open('rb') as f:
+        with events_path.open('rb') as f:
             f.seek(offset)
             for raw in f:
                 if not raw.endswith(b'\n'):
                     break
                 offset += len(raw)
-                last = printed = time.monotonic()
+                last = time.monotonic()
                 line = raw.decode('utf-8','replace').strip()
-                print(time.strftime('%H:%M:%S'),line)
+                log.inference(completed+1, line)
                 fields = line.split()
                 if line.startswith('ERROR '):
                     raise RuntimeError(line)
@@ -192,22 +195,19 @@ def monitor(dev, stage, output, count, enter, poll):
                     n = int(fields[1])
                     if n != completed+1 or int(fields[2]) != count:
                         raise RuntimeError('Unexpected round or image count')
-                    collect(dev,n,count,output)
+                    collect(dev,n,count,output,log,float(fields[3]))
                     completed = n
                 if line.startswith('STOPPED '):
                     if int(fields[1]) != completed:
                         raise RuntimeError('Missing final result')
                     return completed
-        if time.monotonic()-printed >= 5:
-            print(f'Waiting for OCR, completed {completed} rounds. ENTER stops.')
-            printed = time.monotonic()
         if stopping is None:
             enter.wait(poll)
         else:
             time.sleep(0.4)
 
 
-def wait_enter(event):
+def wait_enter(event, stop_request):
     try:
         if os.name == 'nt':
             import msvcrt
@@ -217,7 +217,12 @@ def wait_enter(event):
             sys.stdin.buffer.raw.readline()
     except (EOFError, OSError):
         pass
-    event.set()
+    try:
+        stop_request()
+    except Exception as exc:
+        print('Stop request failed, retrying:', exc)
+    finally:
+        event.set()
 
 
 def main():
@@ -251,7 +256,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp)
         count = prepare(source, stage)
-        print('Target', dev.target, 'session directory', dev.root)
+        print('Device:', dev.target)
+        log = Reporter(output)
+        log.log('Device directory: '+dev.root)
         running = False
         if args.headless:
             dev.launch(SERVICE, run=True, mode='prepare')
@@ -260,15 +267,31 @@ def main():
         try:
             dev.deploy(stage)
             print('Mode:', UI if args.ui else SERVICE)
-            input('READY. Measure idle power, then press ENTER to START.\n')
-            running = True
-            dev.launch(UI if args.ui else SERVICE, run=True)
-            enter = threading.Event()
-            print('Press ENTER again to STOP.')
-            threading.Thread(target=wait_enter, args=(enter,),daemon=True).start()
-            rounds = monitor(dev,stage,output,count,enter,args.poll)
-            running = False
-            print('Completed rounds:',rounds)
+            with Capture(dev.target,log) as power:
+                power.start()
+                running = True
+                dev.launch(UI if args.ui else SERVICE, run=True)
+                enter = threading.Event()
+                stop_lock = threading.Lock()
+                sent = False
+
+                def request_stop():
+                    nonlocal sent
+                    with stop_lock:
+                        if not sent:
+                            power.stop()
+                            dev.stop(stage)
+                            sent = True
+
+                threading.Thread(target=wait_enter, args=(enter,request_stop), daemon=True).start()
+                try:
+                    rounds = monitor(dev,stage,output,count,enter,args.poll,log,request_stop)
+                    running = False
+                finally:
+                    # A failed monitor must still request shutdown before the final snapshot.
+                    if running:
+                        request_stop()
+                log.show(f'Stopped | {rounds} full rounds')
             if rounds:
                 print('Last complete result:',output)
         finally:

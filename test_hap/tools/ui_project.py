@@ -5,7 +5,7 @@ from pathlib import Path
 
 def generate(src, dest):
     shutil.copytree(src, dest, ignore=shutil.ignore_patterns(
-        '.idea', '.hvigor', '.cxx', 'build', 'oh_modules', '*.p12', '*.p7b', '*.cer',
+        'results', '__pycache__', '.idea', '.hvigor', '.cxx', 'build', 'oh_modules', '*.p12', '*.p7b', '*.cer',
         '*.jks', '*.keystore', 'local.properties', 'signingConfigs', 'oh-package-lock.json5'))
     main = dest / 'entry/src/main'
     p = main / 'module.json5'
