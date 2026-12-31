@@ -27,21 +27,20 @@
 
 两个入口默认使用 [Capture-XPower.ps1](workload/Capture-XPower.ps1) 和 [xpower.py](workload/xpower.py)。请将两个目录一起更新，电脑需有 Python 3.8+ 和 Windows PowerShell 5.1 或 PowerShell 7。只需启动对应的 BAT，保持一台授权的手机连接 HDC。选择命令行负载时，在仓库根执行 `.\workload\run_test.bat phone_test 1 1`。
 
-1. 脚本准备数据并导出测试前的 `dubai.db`。等显示 `READY`，让手机温度和负载稳定。
+1. 脚本准备数据并检查手机时间，启动前不导出数据库。等显示 `READY`，让手机温度和负载稳定。
 2. 第一次按 Enter，脚本读取手机时间，随即启动循环推理。控制台按实际处理进度更新，完成每轮后显示图片数、命中情况和耗时。完整日志保存在电脑上。
-3. 第二次按 Enter，同时请求记录手机结束时间和停止推理。等待停止确认及最终导出完成再断开 HDC，无需第三次回车。
+3. 第二次按 Enter，同时请求记录手机结束时间和停止推理。停止后只从手机取回一次 `dubai.db`，不取备份、HiLog 和数据库附属文件。等导出完成再断开 HDC，无需第三次回车。
 
 结果位于所选入口的 `results/` 下。最后一轮完整结果为 `phone_test_id1_bank1_*.jsonl`。同名目录含 `ocr.log`（原始推理日志、每轮完整统计）、`capture.log`（采集输出）及 `PowerTest_*/`。
 
 | PowerTest 下的文件 | 内容 |
 |---|---|
 | `time.txt` | 手机记录的开始和停止请求时间、间隔及快照时间 |
-| `start/dubai.db`、`end/dubai.db` | 测试前后数据库及可用的附属文件 |
-| `end/archives/`、`end/logs/` | XPower 备份和 HiLog |
+| `end/dubai.db` | 测试结束后导出的唯一一份 XPower 数据库 |
 | `hdc.log` | 采集过程的 HDC 命令与返回结果 |
 
-**测量口径**　XPower 脚本保留原有数据，导出快照并标记时间，不直接计算瓦数或单张能耗。分析时按 `time.txt` 中的推理请求区间筛选。快照间还包含等待回车和停止收尾时间。手机时间来自 HDC 执行 `date` 的时刻，和首尾图片处理有调度延迟。HAP 在图片之间响应停止。
+**测量口径**　XPower 脚本保留原有数据，导出快照并标记时间，不直接计算瓦数或单张能耗。分析时按 `time.txt` 中的推理请求区间筛选。数据库可能包含测试窗口外的记录。若手机仍有未并入主库的 SQLite 日志，单独复制主库可能缺少最新记录。手机时间来自 HDC 执行 `date` 的时刻，和首尾图片处理有调度延迟。HAP 在图片之间响应停止。
 
-**权限与排查**　手机需允许 HDC 读取 `/data/service/el2/100/xpower` 和 `/data/log/hilog`。首份数据库获取失败会阻止启动推理。若导出不完整，检查 `capture.log`、`time.txt`、`hdc.log`，脚本会返回失败状态。数据库和日志可能含设备及个人信息，仅在授权环境中保存，切勿上传。
+**权限与排查**　手机需允许 HDC 读取 `/data/service/el2/100/xpower/dubai.db`。脚本在测试结束时才尝试读取数据库。若导出不完整，检查 `capture.log`、`time.txt`、`hdc.log`，脚本会返回失败状态。数据库和日志可能含设备及个人信息，仅在授权环境中保存，切勿上传。
 
-只运行 OCR 时，可在当前 PowerShell 窗口设置 `$env:OCR_POWER='0'`，照常执行 BAT。执行 `Remove-Item Env:OCR_POWER` 即可恢复默认联动。单独运行采集脚本仍支持 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\workload\Capture-XPower.ps1`，此时需手动启动被测操作。
+只运行 OCR 时，可在当前 PowerShell 窗口设置 `$env:OCR_POWER='0'`，照常执行 BAT。执行 `Remove-Item Env:OCR_POWER` 即可恢复默认联动。单独运行采集脚本仍支持 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\workload\Capture-XPower.ps1`，此时需手动启动被测操作，仍会导出测试前后两份数据库、备份及 HiLog。

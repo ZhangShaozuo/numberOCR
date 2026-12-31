@@ -51,9 +51,9 @@ python .\test_hap\tools\ui_project.py
 ```
 
 1. 电脑在临时目录校验清单和图片，逐文件推送到应用的 `files/ocr_<随机会话号>/`。准备时间不计入推理。纯后台模式准备窗口为 15 分钟。
-2. 默认启用 [XPower 联动采集](../README.md#xpower-联动采集)，需 PowerShell 5.1+ 及设备读取权限。首份数据库导出完成后显示 `READY`。第一次 Enter 记录手机开始时间，随后发出 [aa start](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/aa-tool/) 命令。服务只接受指定格式的会话号，且该会话必须已在调试沙箱创建一次性 `armed` 文件。单独点图标只能显示黑色空白页。
+2. 默认启用 [XPower 联动采集](../README.md#xpower-联动采集)，需 PowerShell 5.1+ 及设备读取权限。准备数据并检查手机时间后显示 `READY`。第一次 Enter 记录手机开始时间，随后发出 [aa start](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/aa-tool/) 命令。服务只接受指定格式的会话号，且该会话必须已在调试沙箱创建一次性 `armed` 文件。单独点图标只能显示黑色空白页。
 3. Native 异步任务在工作线程循环执行与命令行一致的参数。每轮重新加载模型，使用首图预热 3 次，按清单识别。每 20 张及末张成功处理时打印阶段耗时，完成整轮后原子发布 JSONL。PC 显示实时进度和每轮一行统计，完整推理日志及 `analyze_phone_out.py` 报告保存在本次结果目录的 `ocr.log`。
-4. 第二次 Enter 请求记录手机结束时间，同时由 HDC 写入本次会话的 `STOP` 文件。程序在图片之间检查停止条件，丢弃未完成轮次。收到 `STOPPED` 后自动导出结束数据库、备份及 HiLog，再清理本次沙箱目录。最后一轮完整结果位于 `results/phone_test_id1_bank1_*.jsonl`。若首轮未完成则无结果文件。
+4. 第二次 Enter 请求记录手机结束时间，同时由 HDC 写入本次会话的 `STOP` 文件。程序在图片之间检查停止条件，丢弃未完成轮次。收到 `STOPPED` 后仅导出一次数据库到本次结果目录的 `PowerTest_*/end/dubai.db`，再清理本次沙箱目录。最后一轮完整结果位于 `results/phone_test_id1_bank1_*.jsonl`。若首轮未完成则无结果文件。
 5. 空白页本身不更新，没有文字、进度条或动画。页面可在停止后保留以便再次测基线。纯后台模式由电脑在取回结果后通知服务结束。
 
 ## 功耗与失败处理

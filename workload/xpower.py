@@ -130,7 +130,6 @@ class Capture:
         script = HERE / 'Capture-XPower.ps1'
         if not exe or not script.is_file():
             raise RuntimeError('PowerShell and workload/Capture-XPower.ps1 are required for XPower.')
-        self.report.show('XPower: exporting baseline...')
         self.proc = sp.Popen([exe, '-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
                               '-File',str(script),'-Controlled','-Target',self.target,
                               '-OutputRoot',str(self.report.directory.resolve())],
@@ -139,7 +138,7 @@ class Capture:
         self.reader = threading.Thread(target=self._reader, daemon=True)
         self.reader.start()
         try:
-            self._expect('XPOWER_READY', 600)
+            self._expect('XPOWER_READY', 60)
         except BaseException:
             self._close()
             raise
@@ -171,7 +170,7 @@ class Capture:
         try:
             if self.started:
                 self.stop()
-                self.report.show('XPower: exporting final snapshot and logs...')
+                self.report.show('XPower: exporting dubai.db...')
                 self._send('EXPORT')
                 self._expect('XPOWER_EXPORTED', 900)
                 if self.proc.wait(timeout=15):

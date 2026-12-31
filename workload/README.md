@@ -14,9 +14,9 @@
 .\run_test.bat phone_test 1 1
 ```
 
-- 默认启用 [XPower 联动采集](../README.md#xpower-联动采集)，需 PowerShell 5.1+ 及设备读取权限。准备数据和首份数据库后显示 `READY`。第一次按 Enter 记录手机开始时间并启动循环。
+- 默认启用 [XPower 联动采集](../README.md#xpower-联动采集)，需 PowerShell 5.1+ 及设备读取权限。准备数据并检查手机时间后显示 `READY`。第一次按 Enter 记录手机开始时间并启动循环。
 - 控制台按实际图片进度更新，每轮显示一行统计。完整推理日志和 `analyze_phone_out.py` 的详细报告写入 `results/phone_test_id1_bank1_*/ocr.log`。
-- 再次按 Enter 记录手机停止请求时间并请求终止推理。设备不允许中断进程时，当前轮会先跑完。随后脚本导出结束数据库、备份和 HiLog 到同一目录的 `PowerTest_*/`。最后一轮完整 JSONL 保存在 `results/`，首轮未完成时可能没有 JSONL。正常结束后清理本次手机端目录。
+- 再次按 Enter 记录手机停止请求时间并请求终止推理。设备不允许中断进程时，当前轮会先跑完。推理停止后仅导出一次数据库，保存在本次结果目录的 `PowerTest_*/end/dubai.db`。最后一轮完整 JSONL 保存在 `results/`，首轮未完成时可能没有 JSONL。正常结束后清理本次手机端目录。
 
 每轮都会重启程序并加载模型。实时日志和每轮结果传输也会产生开销。需要拔线采样时，请单独使用 [run_power.bat](run_power.bat)，不要同时运行两个入口。
 

@@ -16,8 +16,8 @@ import xpower
 CHILD = """
 import sys
 mode = sys.argv[1]
-if mode == 'baseline':
-    print('permission denied')
+if mode == 'clock':
+    print('phone clock unavailable')
     sys.exit(1)
 print('XPOWER_READY')
 assert input() == 'START'
@@ -25,7 +25,7 @@ print('XPOWER_STARTED')
 assert input() == 'STOP'
 assert input() == 'EXPORT'
 if mode == 'partial':
-    print('missing HiLog')
+    print('missing dubai.db')
     sys.exit(1)
 print('XPOWER_EXPORTED')
 """
@@ -64,22 +64,25 @@ class PowerTest(unittest.TestCase):
             capture.stop()
             capture.stop()
             self.assertIsNone(capture.proc.poll())
+            self.assertNotIn('exporting', self.console.getvalue())
         self.assertEqual(capture.proc.returncode, 0)
         text = self.console.getvalue()
         self.assertEqual(text.count('ENTER to stop'), 1)
         self.assertNotIn('Running for', text)
+        self.assertNotIn('baseline', text)
+        self.assertEqual(text.count('exporting dubai.db'), 1)
         self.assertIn('20/469 | 55.2 ms/img', text)
         self.assertNotIn('0 failed', text)
         self.assertIn('0 failed', (self.report.directory/'ocr.log').read_text())
         self.assertIn('export complete', text)
 
-    def test_no_baseline_blocks_start(self):
-        self.mode = 'baseline'
+    def test_no_phone_clock_blocks_start(self):
+        self.mode = 'clock'
         with self.assertRaisesRegex(RuntimeError, 'XPOWER_READY'):
             with xpower.Capture('phone', self.report) as capture:
                 capture.start()
         self.key.assert_not_called()
-        self.assertIn('permission denied', (self.report.directory/'capture.log').read_text())
+        self.assertIn('phone clock unavailable', (self.report.directory/'capture.log').read_text())
 
     def test_partial_export_surfaces_error(self):
         self.mode = 'partial'

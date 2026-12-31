@@ -3,7 +3,7 @@
 示例： .\Capture-XPower.ps1
 多设备： .\Capture-XPower.ps1 -Target '设备连接标识'
 自定义目录： .\Capture-XPower.ps1 -OutputRoot 'D:\Power Logs'
-联动模式：由 run_test.bat 通过标准输入发送 START、STOP、EXPORT。
+联动模式：由 run_test.bat 通过标准输入发送 START、STOP、EXPORT，仅在停止后取回一次 dubai.db。
 只记录手机时间和导出文件，不清空数据库，不计算应用功耗。
 #>
 [CmdletBinding()]
@@ -106,6 +106,7 @@ function Save-PowerDatabase([string]$Directory) {
         }
     }
     Receive-PowerFile "$remote/dubai.db" (Join-Path $Directory 'dubai.db')
+    if ($Controlled) { return }
     # 同目录保存可能尚未并入主库的 SQLite 日志。在线复制不保证事务一致性。
     try {
         $names = Invoke-CaptureHdc -Arguments @('shell',"ls -1 $remote")
@@ -148,30 +149,14 @@ try { $probe = Get-PhoneClock } catch {
 
 $root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot)
 $folder = Join-Path $root ("PowerTest_" + (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
-$before = Join-Path $folder 'start'
 $after = Join-Path $folder 'end'
 if (Test-Path -LiteralPath $folder) { throw "目录已存在：$folder" }
-foreach ($dir in @($before,$after)) { $null = [IO.Directory]::CreateDirectory($dir) }
+$null = [IO.Directory]::CreateDirectory($after)
 $runLog = Join-Path $folder 'hdc.log'
 $timeline = Join-Path $folder 'time.txt'
 Set-Content -LiteralPath $timeline -Value "设备 $Target`r`n以下为手机时间，取自按键后设备执行 date 的时刻。" -Encoding UTF8
 Write-Host "设备 $Target    手机时间 $($probe.Display)"
 Write-Host "保存位置 $folder"
-if (!$Controlled) {
-    Write-Host '请保持 HDC 连接。首份数据库导出完毕后，再执行被测操作。'
-    $null = Read-Host '按回车开始测试'
-    $start = Get-PhoneClock
-    Save-PhoneMark '第一次回车（开始）' $start
-}
-Write-Host '正在导出测试前数据库 ...'
-try {
-    Save-PowerDatabase $before
-} catch {
-    Write-CaptureWarning "首份数据库导出失败，请先检查设备权限和路径。$_"
-    throw "未取得测试前数据库，已停止。详情见 $runLog"
-}
-$ready = Get-PhoneClock
-Save-PhoneMark '首份数据库导出完成' $ready
 if ($Controlled) {
     Send-Control 'READY'
     Wait-Control 'START'
@@ -180,6 +165,21 @@ if ($Controlled) {
     Send-Control 'STARTED'
     Wait-Control 'STOP'
 } else {
+    $before = Join-Path $folder 'start'
+    $null = [IO.Directory]::CreateDirectory($before)
+    Write-Host '请保持 HDC 连接。首份数据库导出完毕后，再执行被测操作。'
+    $null = Read-Host '按回车开始测试'
+    $start = Get-PhoneClock
+    Save-PhoneMark '第一次回车（开始）' $start
+    Write-Host '正在导出测试前数据库 ...'
+    try {
+        Save-PowerDatabase $before
+    } catch {
+        Write-CaptureWarning "首份数据库导出失败，请先检查设备权限和路径。$_"
+        throw "未取得测试前数据库，已停止。详情见 $runLog"
+    }
+    $ready = Get-PhoneClock
+    Save-PhoneMark '首份数据库导出完成' $ready
     Write-Host '现在可以执行被测操作。' -ForegroundColor Green
     $null = Read-Host '操作完成后，再按回车结束测试'
 }
@@ -195,7 +195,7 @@ if ($finish) {
     if ($Controlled) {
         Save-PhoneMark '推理停止请求' $finish
         $summary = @("推理请求区间 $(( $finish.UnixMs - $start.UnixMs ) / 1000.0) 秒")
-        $backwards = $finish.UnixMs -lt $start.UnixMs -or $start.UnixMs -lt $ready.UnixMs
+        $backwards = $finish.UnixMs -lt $start.UnixMs
     } else {
         Save-PhoneMark '测试结束（导出前）' $finish
         $summary = @("起止间隔（含首份数据库导出） $(($finish.UnixMs - $start.UnixMs) / 1000.0) 秒",
@@ -215,14 +215,20 @@ if ($Controlled) {
 }
 Write-Host '正在导出测试后数据库 ...'
 try { Save-PowerDatabase $after } catch {
-    Write-CaptureWarning "结束数据库导出失败，继续导出备份和日志。$_"
+    Write-CaptureWarning "结束数据库导出失败。$_"
 }
-Receive-PowerFolder "$remote/backup" (Join-Path $after 'archives')
-Receive-PowerFolder '/data/log/hilog' (Join-Path $after 'logs')
+if (!$Controlled) {
+    Receive-PowerFolder "$remote/backup" (Join-Path $after 'archives')
+    Receive-PowerFolder '/data/log/hilog' (Join-Path $after 'logs')
+}
 Write-Host "结果目录 $folder"
 if ($issues.Count) {
     Write-Warning "有 $($issues.Count) 项异常，请查看 time.txt 和 hdc.log。"
     exit 1
 }
-Write-Host '两份数据库、备份和 HiLog 已导出。' -ForegroundColor Green
-if ($Controlled) { Send-Control 'EXPORTED' }
+if ($Controlled) {
+    Write-Host "已保存 $(Join-Path $after 'dubai.db')"
+    Send-Control 'EXPORTED'
+} else {
+    Write-Host '两份数据库、备份和 HiLog 已导出。' -ForegroundColor Green
+}
